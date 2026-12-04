@@ -100,6 +100,10 @@ function ZMQRemoteAPI:initialize(opts)
     -- Requests that could not be handled in the current context and were
     -- deferred to a later spin (see `shouldDeferRequest` below).
     self._deferred = {}
+    -- Number of callbacks registered by the remote side. The worker uses this
+    -- to decide whether it may keep serving requests while the simulation is
+    -- paused (clients without callbacks can safely be served).
+    self._remoteCallbackCount = 0
     self.shouldDeferRequest = nil -- optional function(req) -> bool
 
     -- Built once (instead of for each message) to avoid per-message garbage:
@@ -289,6 +293,10 @@ end
 function ZMQRemoteAPI:handleRequest(req)
     local msg = req.msg
     assert(type(msg) == 'string', 'malformed request')
+
+    if msg == 'registerCallback' then
+        self._remoteCallbackCount = (self._remoteCallbackCount or 0) + 1
+    end
 
     -- The owner may decide that requests must be ignored altogether (e.g. a
     -- simulation-only worker once the simulation has been stopped): they are

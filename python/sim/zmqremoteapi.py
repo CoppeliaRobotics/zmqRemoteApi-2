@@ -526,6 +526,20 @@ class ZMQRemoteAPI:
         """
         return self.call(None, 'runOnlyDuringSimulation', enabled)
 
+    def runWhilePaused(self, enabled: bool = True) -> bool:
+        """
+        External-client command: keep serving this client's direct calls while
+        the simulation is paused.
+
+        Clients that registered no callbacks are served while paused
+        automatically. Callback-based clients keep the previous behavior
+        (requests are queued until the simulation runs again) unless this is
+        enabled.
+
+        Returns the new state. Pass enabled=False to undo it.
+        """
+        return self.call(None, 'runWhilePaused', enabled)
+
     def module(self, name: str) -> ModuleProxy:
         """
         Returns a proxy to one of CoppeliaSim's Lua modules (e.g. 'simUI',

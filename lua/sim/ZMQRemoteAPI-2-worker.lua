@@ -53,6 +53,11 @@ local clientThreadActive = false
 local runOnlyDuringSimulation = false
 local sawSimulationRunning = false
 
+-- set by the client's runWhilePaused command: keep serving direct calls while
+-- the simulation is paused. Clients that registered no callbacks are served
+-- while paused automatically (they do not wait for simulation callbacks).
+local runWhilePaused = false
+
 local function isMainThread()
     local co, isMain = coroutine.running()
     return (co == nil) or (isMain == true)
@@ -275,6 +280,15 @@ function sysCall_init()
         return runOnlyDuringSimulation
     end)
 
+    -- Client command: rapi.call(None, 'runWhilePaused') / (..., false).
+    -- By default, clients without registered callbacks are already served
+    -- while paused; this explicitly enables it for callback-based clients.
+    rapi:registerCallback('runWhilePaused', function(enabled)
+        runWhilePaused = (enabled == nil) or (not not enabled)
+        rapi:log(1, 'runWhilePaused:', runWhilePaused)
+        return runWhilePaused
+    end)
+
     -- Consulted while a call waits (blocking or yielding): abort it when the
     -- simulation is stopped and the policy is active. The blocking path also
     -- keeps the default liveness check.
@@ -357,13 +371,21 @@ end
 
 function sysCall_suspended()
     -- The simulation is paused: the worker's thread coroutine is not resumed,
-    -- but this callback still runs. Keep the connection alive (exchange
-    -- keep-alives so that neither side considers the other gone during a long
-    -- pause) without executing the client's requests: those are queued and only
-    -- handled once the simulation runs again, so the client does not keep
-    -- working while paused.
+    -- but this callback still runs.
+    --
+    -- Callback-based clients keep the previous behavior: requests are queued
+    -- until the simulation runs again, so their sysCall callbacks are not
+    -- invoked while paused. Clients that registered no callbacks are plain
+    -- control loops and can safely keep calling the API while paused; they are
+    -- served here directly. runWhilePaused() opts callback-based clients into
+    -- the same behavior.
     if rapi then
-        pcall(function() rapi:spinSuspended() end)
+        local hasCallbacks = (rapi._remoteCallbackCount or 0) > 0
+        if runWhilePaused or not hasCallbacks then
+            pcall(function() rapi:spinSome() end)
+        else
+            pcall(function() rapi:spinSuspended() end)
+        end
     end
 end
 
