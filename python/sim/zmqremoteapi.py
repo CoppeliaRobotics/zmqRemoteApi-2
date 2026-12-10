@@ -138,6 +138,22 @@ def _unpackResult(res: Any) -> Any:
     return res
 
 
+def _normalizeModuleResults(res: Any) -> Any:
+    """Accept the map form used by older Lua packModuleResults implementations.
+
+    Older wrappers returned a plain {[1]=..., n=...} table, which CBOR encodes
+    as a map; newer wrappers return a real array. Normalizing here keeps the
+    Python client compatible with both.
+    """
+    if isinstance(res, dict) and 'n' in res:
+        try:
+            n = int(res['n'])
+        except (TypeError, ValueError):
+            return res
+        res = [res.get(i, res.get(str(i))) for i in range(1, n + 1)]
+    return res
+
+
 class LuaObjectProxy:
     """
     Proxy to a Lua object created by a module, e.g. the instance returned by
@@ -190,6 +206,7 @@ class LuaObjectProxy:
                 None, '__moduleObjectCall', self._module, self._id, name, _encodeArgs(args))
         except Exception as e:
             raise RuntimeError(f'{self._module}.{name}: {e}') from e
+        res = _normalizeModuleResults(res)
         if isinstance(res, (list, tuple)):
             return _unpackResult([_convertResult(r, self._client, self._module) for r in res])
         return _convertResult(res, self._client, self._module)
@@ -267,6 +284,7 @@ class ModuleProxy:
         except Exception as e:
             raise RuntimeError(
                 f"{self._name}.{'.'.join(map(str, path))}: {e}") from e
+        res = _normalizeModuleResults(res)
         if isinstance(res, (list, tuple)):
             return _unpackResult([
                 _convertResult(r, self._client, self._name) for r in res])
